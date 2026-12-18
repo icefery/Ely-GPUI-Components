@@ -942,22 +942,19 @@ impl RenderOnce for DiffViewer {
                     )
                     .child(area_canvas)
                     .when_some(line_left, |view, left| {
-                        view.child(split::splitter(
-                            split::Splitter {
-                                id: &self.id,
-                                left,
-                                split_ratio,
-                                label: split_label,
-                                hover: colors.hover.opacity(0.5),
-                                line: colors.border,
-                                hairline,
-                                divider_width,
-                                focus: draggable.then_some(focus),
-                                drag_owner,
-                                on_change: self.on_split_ratio_change,
-                            },
-                            cx,
-                        ))
+                        view.child(split::splitter(split::Splitter {
+                            id: &self.id,
+                            left,
+                            split_ratio,
+                            label: split_label,
+                            hover: colors.accent.opacity(0.1),
+                            line: colors.border,
+                            hairline,
+                            divider_width,
+                            focus: draggable.then_some(focus),
+                            drag_owner,
+                            on_change: self.on_split_ratio_change,
+                        }))
                     }),
             )
     }
