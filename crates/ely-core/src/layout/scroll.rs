@@ -134,6 +134,8 @@ pub struct Scrollbar {
     axis: Axis,
     visibility: ScrollbarVisibility,
     shown: Shown,
+    rounded: bool,
+    inset: bool,
     /// The area whose hover its track holds.
     area: Option<Entity<Activity>>,
     surface: Option<Hsla>,
@@ -148,9 +150,23 @@ impl Scrollbar {
             axis,
             visibility: ScrollbarVisibility::Overflow,
             shown: Shown::Given(1.0),
+            rounded: true,
+            inset: true,
             area: None,
             surface: None,
         }
+    }
+
+    /// Rounds the thumb ends when true; square ends touch each other cleanly when false.
+    pub fn rounded(mut self, rounded: bool) -> Self {
+        self.rounded = rounded;
+        self
+    }
+
+    /// Keeps half a thumb's width of space around the thumb when true; flush when false.
+    pub fn inset(mut self, inset: bool) -> Self {
+        self.inset = inset;
+        self
     }
 
     /// Keeps `area` shown while the pointer is on the track.
@@ -213,7 +229,16 @@ impl RenderOnce for Scrollbar {
         let theme = cx.theme();
         let rem = window.rem_size();
         let thickness = theme.scrollbar_thickness().to_pixels(rem);
-        let track_width = theme.scrollbar_track().to_pixels(rem);
+        let track_width = if self.inset {
+            theme.scrollbar_track().to_pixels(rem).max(thickness)
+        } else {
+            thickness
+        };
+        let gap = if self.inset {
+            (track_width - thickness) * 0.5
+        } else {
+            Pixels::ZERO
+        };
         let min_thumb = theme.scrollbar_min_thumb().to_pixels(rem);
         let stays = theme.scrollbars_shown;
         let activity = matches!(self.shown, Shown::Auto).then(|| {
@@ -233,14 +258,20 @@ impl RenderOnce for Scrollbar {
             self.let_go(cx);
             return div().child(follows).into_any_element();
         };
-        let length = (span * shown).max(min_thumb).min(span);
-        let travel = span - length;
+        let usable = (span - gap - gap).max(Pixels::ZERO);
+        if usable <= Pixels::ZERO {
+            self.let_go(cx);
+            return div().child(follows).into_any_element();
+        }
+        let length = (usable * shown).max(min_thumb).min(usable);
+        let travel = usable - length;
         if travel <= Pixels::ZERO && visibility == ScrollbarVisibility::Overflow {
             self.let_go(cx);
             return div().child(follows).into_any_element();
         }
         let theme = cx.theme();
-        let start = travel * passed;
+        let offset = travel * passed;
+        let start = gap + offset;
         let axis = self.axis;
         let handle = self.handle.clone();
         let (idle, busy) = thumb_fills(&theme.colors, self.surface);
@@ -253,7 +284,7 @@ impl RenderOnce for Scrollbar {
             .on_drag(
                 ThumbDrag {
                     owner,
-                    start,
+                    start: offset,
                     end: self.handle.end(),
                     anchor: Rc::new(Cell::new(None)),
                 },
@@ -262,9 +293,16 @@ impl RenderOnce for Scrollbar {
                     cx.new(|_| EmptyView)
                 },
             )
-            .map(|thumb| match axis {
-                Axis::Vertical => thumb.top(start).right_0().w(thickness).h(length),
-                Axis::Horizontal => thumb.left(start).bottom_0().h(thickness).w(length),
+            .map(|thumb| {
+                let thumb = if self.rounded {
+                    thumb.rounded_full()
+                } else {
+                    thumb
+                };
+                match axis {
+                    Axis::Vertical => thumb.top(start).right(gap).w(thickness).h(length),
+                    Axis::Horizontal => thumb.left(start).bottom(gap).h(thickness).w(length),
+                }
             });
         let track = div()
             .id(self.id)

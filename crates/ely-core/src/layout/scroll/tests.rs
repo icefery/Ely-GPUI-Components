@@ -77,7 +77,8 @@ fn opened(fits: bool, cx: &mut TestAppContext) -> (Rc<Owned>, &mut gpui::VisualT
 fn a_kept_scroll_sizes_its_thumb_and_takes_drags(cx: &mut TestAppContext) {
     let (owned, cx) = opened(false, cx);
     let thumb = cx.debug_bounds("scrollbar-thumb").expect("a thumb");
-    assert_eq!(thumb.size.width, px(100.));
+    assert_eq!(thumb.size.width, px(98.5));
+    assert_eq!(thumb.origin.x, px(3.));
     let grip = thumb.center();
     cx.simulate_mouse_move(grip, None, Modifiers::none());
     cx.simulate_mouse_down(grip, MouseButton::Left, Modifiers::none());
@@ -111,7 +112,49 @@ fn an_always_scrollbar_shows_a_full_thumb_while_fitting(cx: &mut TestAppContext)
     let thumb = cx
         .debug_bounds("scrollbar-thumb")
         .expect("always draws while fitting");
+    assert_eq!(thumb.size.width, px(394.));
+    assert_eq!(thumb.origin.x, px(3.));
+}
+
+struct StyledBar {
+    source: Rc<Owned>,
+    rounded: bool,
+    inset: bool,
+}
+
+impl Render for StyledBar {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let source = ScrollSource::Model(self.source.clone());
+        div().relative().w(px(400.)).h(px(40.)).child(
+            Scrollbar::new("styled", source, Axis::Horizontal)
+                .visibility(ScrollbarVisibility::Always)
+                .rounded(self.rounded)
+                .inset(self.inset),
+        )
+    }
+}
+
+#[gpui::test]
+fn a_square_flush_bar_touches_the_edge(cx: &mut TestAppContext) {
+    cx.update(Theme::init);
+    let source = Rc::new(Owned {
+        ratio: Cell::new(0.),
+        fits: true,
+    });
+    let held = source.clone();
+    let (_, cx) = cx.add_window_view(move |_, _| StyledBar {
+        source: held,
+        rounded: false,
+        inset: false,
+    });
+    cx.run_until_parked();
+    let thumb = cx
+        .debug_bounds("scrollbar-thumb")
+        .expect("always draws while fitting");
+    assert_eq!(thumb.origin.x, px(0.));
+    assert_eq!(thumb.origin.y, px(34.));
     assert_eq!(thumb.size.width, px(400.));
+    assert_eq!(thumb.size.height, px(6.));
 }
 
 struct Pair {
@@ -174,7 +217,7 @@ fn an_always_bar_on_a_fitting_scroll_handle_shows_a_full_thumb(cx: &mut TestAppC
     let thumb = cx
         .debug_bounds("scrollbar-thumb")
         .expect("always draws while fitting");
-    assert_eq!(thumb.size.width, px(300.));
+    assert_eq!(thumb.size.width, px(294.));
 }
 
 #[gpui::test]
@@ -194,7 +237,7 @@ fn horizontal_and_vertical_visibility_are_configured_independently(cx: &mut Test
     let thumb = cx
         .debug_bounds("scrollbar-thumb")
         .expect("horizontal always draws");
-    assert_eq!(thumb.size.width, px(400.));
+    assert_eq!(thumb.size.width, px(394.));
     assert!(thumb.size.height < px(400.));
     view.update(cx, |pair, cx| {
         pair.horizontal = ScrollbarVisibility::Overflow;
@@ -205,7 +248,7 @@ fn horizontal_and_vertical_visibility_are_configured_independently(cx: &mut Test
     let thumb = cx
         .debug_bounds("scrollbar-thumb")
         .expect("vertical always draws");
-    assert_eq!(thumb.size.height, px(200.));
+    assert_eq!(thumb.size.height, px(194.));
     assert!(thumb.size.width < px(200.));
     view.update(cx, |pair, cx| {
         pair.horizontal = ScrollbarVisibility::Overflow;
