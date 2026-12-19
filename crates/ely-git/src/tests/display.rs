@@ -149,6 +149,7 @@ impl Render for Scrollable {
             DiffViewer::new("scrollable", "a.txt", &self.old, &self.new)
                 .headless()
                 .layout(self.layout)
+                .gutter_strip(self.layout == DiffLayout::Split)
                 .hunk_headers(false)
                 .fold_controls(false)
                 .track_scroll(&self.scroll)
@@ -242,6 +243,24 @@ fn split_panes_clamp_shared_horizontal_offsets(cx: &mut TestAppContext) {
         .expect("right code after scrolling");
     assert!(left_after.left() < left_before.left());
     assert_eq!(right_after.left(), right_before.left());
+    let over = cx
+        .debug_bounds("diff-text-left-0")
+        .expect("left code wrapper")
+        .center();
+    cx.simulate_event(gpui::ScrollEvent {
+        position: over,
+        delta: gpui::ScrollDelta::Pixels(point(-px(100.0), px(0.0))),
+        ..Default::default()
+    });
+    settle(cx);
+    let left_wheeled = cx
+        .debug_bounds("diff-code-left-0")
+        .expect("left code after wheel");
+    let right_wheeled = cx
+        .debug_bounds("diff-code-right-0")
+        .expect("right code after wheel");
+    assert!(left_wheeled.left() < left_after.left());
+    assert_eq!(right_wheeled.left(), right_before.left());
 }
 
 #[gpui::test]
@@ -268,11 +287,64 @@ fn per_pane_scrollbars_render_and_vertical_range_scrolls(cx: &mut TestAppContext
         scrollable.scroll.0.borrow().base_handle.max_offset()
     });
     assert!(max.y > px(0.0));
-    assert!(cx.debug_bounds("diff-scrollbar-y-1").is_some());
+    let y1 = cx
+        .debug_bounds("diff-scrollbar-y-1")
+        .expect("left vertical bar");
     assert!(cx.debug_bounds("diff-scrollbar-y-2").is_some());
-    assert!(cx.debug_bounds("diff-scrollbar-x-1").is_some());
+    let x1 = cx
+        .debug_bounds("diff-scrollbar-x-1")
+        .expect("left horizontal bar");
     assert!(cx.debug_bounds("diff-scrollbar-x-2").is_some());
     assert!(cx.debug_bounds("scrollbar-thumb").is_some());
+    let line = cx.debug_bounds("diff-divider-line").expect("divider line");
+    assert!((line.left() - y1.right()).abs() <= px(1.0));
+    let text = cx
+        .debug_bounds("diff-text-left-0")
+        .expect("left code column");
+    assert_eq!(x1.origin.x, text.origin.x);
+    assert_eq!(x1.size.width, text.size.width);
+}
+
+#[gpui::test]
+fn horizontal_wheel_scrolls_diff_code(cx: &mut TestAppContext) {
+    cx.update(Theme::init);
+    let long = (0..20)
+        .map(|ix| {
+            if ix == 0 {
+                "x".repeat(600)
+            } else {
+                format!("line {ix}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (view, cx) = cx.add_window_view(|_, _| Scrollable {
+        scroll: UniformListScrollHandle::new(),
+        old: String::new(),
+        new: long,
+        layout: DiffLayout::Unified,
+    });
+    settle(cx);
+    let before = cx.debug_bounds("diff-code-0").expect("code line");
+    let text = cx.debug_bounds("diff-text-0").expect("text column");
+    let track = cx
+        .debug_bounds("diff-scrollbar-x-0")
+        .expect("horizontal track");
+    assert_eq!(track.origin.x, text.origin.x);
+    cx.simulate_event(gpui::ScrollEvent {
+        position: text.center(),
+        delta: gpui::ScrollDelta::Pixels(point(-px(120.0), px(0.0))),
+        ..Default::default()
+    });
+    settle(cx);
+    let after = cx
+        .debug_bounds("diff-code-0")
+        .expect("code line after wheel");
+    assert!(after.left() < before.left());
+    let vertical = view.read_with(cx, |scrollable, _| {
+        scrollable.scroll.0.borrow().base_handle.offset().y
+    });
+    assert_eq!(vertical, px(0.0));
 }
 
 #[test]

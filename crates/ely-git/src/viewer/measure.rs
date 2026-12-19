@@ -16,6 +16,7 @@ pub(super) fn unchanged(cx: &App, count: usize) -> SharedString {
 pub(super) struct ScrollLayout {
     pub(super) max_x: [Pixels; 3],
     pub(super) viewport: [Pixels; 3],
+    pub(super) text_left: [Pixels; 3],
 }
 
 struct MeasuredDiff {
@@ -47,6 +48,9 @@ pub(super) struct Metrics {
     pub split_ratio: f32,
     pub viewport_width: Pixels,
     pub track: Pixels,
+    pub left_track: Pixels,
+    pub gutter_strip: bool,
+    pub folds: bool,
     pub gap: Pixels,
 }
 
@@ -200,32 +204,41 @@ pub(super) fn scroll_layout(
         window,
         cx,
     );
-    let fold_extra = if viewer.code_folds {
-        metrics.fold_width + metrics.gap
+    let border = px(1.0);
+    let unified_gutter = if metrics.folds {
+        metrics.number_width * 2.0 + metrics.gap * 2.0 + metrics.fold_width
+    } else {
+        metrics.number_width * 2.0 + metrics.gap
+    };
+    let split_gutter = if metrics.folds {
+        metrics.number_width + metrics.gap + metrics.fold_width
+    } else {
+        metrics.number_width
+    };
+    let unified_left = border + metrics.gap * 3.0 + unified_gutter + sign_width;
+    let split_left = if metrics.gutter_strip {
+        metrics.gap
     } else {
         Pixels::ZERO
-    };
-    let fixed_unified =
-        metrics.number_width * 2.0 + metrics.gap * 5.0 + sign_width + px(26.0) + fold_extra;
-    let fixed_split_side = metrics.number_width + metrics.gap * 3.0 + px(26.0) + fold_extra;
+    } + split_gutter
+        + metrics.gap;
     let mut layout = ScrollLayout {
         max_x: [Pixels::ZERO; 3],
         viewport: [Pixels::ZERO; 3],
+        text_left: [unified_left, split_left, split_left],
     };
     if metrics.split {
         let available = (metrics.viewport_width - metrics.divider_width).max(Pixels::ZERO);
         let left_total = available * metrics.split_ratio;
         let right_total = available * (1.0 - metrics.split_ratio);
-        layout.viewport[1] = (left_total - metrics.track).max(Pixels::ZERO);
-        layout.viewport[2] = (right_total - metrics.track).max(Pixels::ZERO);
-        layout.max_x[1] =
-            (fixed_split_side + code_width[1]).max(layout.viewport[1]) - layout.viewport[1];
-        layout.max_x[2] =
-            (fixed_split_side + code_width[2]).max(layout.viewport[2]) - layout.viewport[2];
+        layout.viewport[1] = (left_total - metrics.left_track - split_left).max(Pixels::ZERO);
+        layout.viewport[2] = (right_total - metrics.track - split_left).max(Pixels::ZERO);
+        layout.max_x[1] = (code_width[1] - layout.viewport[1]).max(Pixels::ZERO);
+        layout.max_x[2] = (code_width[2] - layout.viewport[2]).max(Pixels::ZERO);
     } else {
-        layout.viewport[0] = (metrics.viewport_width - metrics.track).max(Pixels::ZERO);
-        layout.max_x[0] =
-            (fixed_unified + code_width[0]).max(layout.viewport[0]) - layout.viewport[0];
+        layout.viewport[0] =
+            (metrics.viewport_width - border - metrics.track - unified_left).max(Pixels::ZERO);
+        layout.max_x[0] = (code_width[0] - layout.viewport[0]).max(Pixels::ZERO);
     }
     layout
 }

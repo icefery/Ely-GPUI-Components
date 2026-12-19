@@ -6,7 +6,7 @@ mod fold;
 mod measure;
 mod options;
 
-use ely_core::layout::ScrollbarVisibility;
+use ely_core::layout::{ScrollbarVisibility, on_axis};
 use ely_editor::fold_marker;
 use gpui::{
     AnyElement, App, DragMoveEvent, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
@@ -194,10 +194,15 @@ impl RenderOnce for DiffViewer {
             cx,
         );
         let measure_bounds = split_bounds.clone();
-        let divider_width = cx
-            .theme()
-            .icon_size(IconSize::Xs)
-            .to_pixels(window.rem_size());
+        let scrollbar = self.scrollbar;
+        let track = scrollbar.map_or(Pixels::ZERO, |style| style.track(window, cx));
+        let divider_width = if scrollbar.is_some() && track > Pixels::ZERO {
+            track * 2.0
+        } else {
+            cx.theme()
+                .icon_size(IconSize::Xs)
+                .to_pixels(window.rem_size())
+        };
         let hairline = cx.theme().hairline();
         let colors = cx.theme().colors.clone();
         let layout = SegmentedControl::new(
@@ -298,8 +303,11 @@ impl RenderOnce for DiffViewer {
         let split = self.layout == DiffLayout::Split;
         let split_ratio = self.split_ratio.clamp(SPLIT_MIN, SPLIT_MAX);
         let split_label = split::label(cx);
-        let scrollbar = self.scrollbar;
-        let track = scrollbar.map_or(Pixels::ZERO, |style| style.track(window, cx));
+        let left_track = if split {
+            (track - divider_width * 0.5).max(Pixels::ZERO)
+        } else {
+            track
+        };
         let horizontal = window
             .use_keyed_state((self.id.clone(), "hscroll"), cx, |_, _| {
                 Rc::new(chrome::HorizontalState::default())
@@ -324,6 +332,9 @@ impl RenderOnce for DiffViewer {
                 split_ratio,
                 viewport_width: geometry.row_width,
                 track,
+                left_track,
+                gutter_strip,
+                folds: folds.is_some(),
                 gap: window.rem_size() * 0.5,
             },
             window,
@@ -333,7 +344,7 @@ impl RenderOnce for DiffViewer {
             horizontal.configure(&scroll_layout, split);
         }
         let horizontal_rows = horizontal.clone();
-        let list = uniform_list(
+        let list = on_axis(uniform_list(
             (self.id.clone(), "rows"),
             rows.len(),
             move |range, _, cx| {
@@ -463,6 +474,13 @@ impl RenderOnce for DiffViewer {
                         DiffSide::New => 2,
                     }];
                     let code_at = at.to_string();
+                    let pane_pad = if split && pane == DiffSide::Old {
+                        left_track
+                    } else if track > Pixels::ZERO {
+                        track
+                    } else {
+                        Pixels::ZERO
+                    };
                     let element = div()
                         .flex_grow(grow)
                         .flex_shrink_1()
@@ -472,7 +490,6 @@ impl RenderOnce for DiffViewer {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .when(track > Pixels::ZERO, |side| side.pr(track))
                         .when(!gutter_strip, |side| side.overflow_hidden())
                         .child(
                             gutter(at.to_string(), nested)
@@ -496,6 +513,7 @@ impl RenderOnce for DiffViewer {
                                 .flex()
                                 .items_center()
                                 .gap_1()
+                                .when(pane_pad > Pixels::ZERO, |text| text.pr(pane_pad))
                                 .child(
                                     div()
                                         .debug_selector(move || format!("diff-code-{code_at}"))
@@ -844,7 +862,7 @@ impl RenderOnce for DiffViewer {
                     })
                     .collect()
             },
-        )
+        ))
         .track_scroll(&scroll)
         .size_full();
         let line_left = divided
@@ -873,6 +891,24 @@ impl RenderOnce for DiffViewer {
         .absolute()
         .inset_0()
         .into_any_element();
+        let (body, scrollbars) = chrome::frame(chrome::Chrome {
+            id: &self.id,
+            content: selection::surface(
+                (self.id.clone(), "select-left"),
+                left,
+                selection::surface((self.id.clone(), "select-right"), right, list, cx).size_full(),
+                cx,
+            )
+            .size_full()
+            .into_any_element(),
+            scroll: &scroll,
+            state: horizontal.clone(),
+            style: scrollbar,
+            track,
+            geometry,
+            text_left: scroll_layout.text_left,
+        });
+        let horizontal_wheel = chrome::wheel_handler(horizontal, geometry, split_bounds.clone());
         let drag_bounds = split_bounds;
         let drag_handler = self.on_split_ratio_change.clone();
         div()
@@ -919,6 +955,8 @@ impl RenderOnce for DiffViewer {
             })
             .child(
                 div()
+                    .id((self.id.clone(), "diff-scroll-area"))
+                    .on_scroll(horizontal_wheel)
                     .relative()
                     .debug_selector(|| "diff-split-area".to_owned())
                     .flex_1()
@@ -926,23 +964,7 @@ impl RenderOnce for DiffViewer {
                     .font_family(family)
                     .text_size(font_size)
                     .when_some(font_weight, |view, weight| view.font_weight(weight))
-                    .child(chrome::frame(chrome::Chrome {
-                        id: &self.id,
-                        content: selection::surface(
-                            (self.id.clone(), "select-left"),
-                            left,
-                            selection::surface((self.id.clone(), "select-right"), right, list, cx)
-                                .size_full(),
-                            cx,
-                        )
-                        .size_full()
-                        .into_any_element(),
-                        scroll: &scroll,
-                        state: horizontal,
-                        style: scrollbar,
-                        track,
-                        geometry,
-                    }))
+                    .child(body)
                     .child(area_canvas)
                     .when_some(line_left, |view, left| {
                         view.child(split::splitter(split::Splitter {
@@ -958,7 +980,8 @@ impl RenderOnce for DiffViewer {
                             drag_owner,
                             on_change: self.on_split_ratio_change,
                         }))
-                    }),
+                    })
+                    .children(scrollbars),
             )
     }
 }

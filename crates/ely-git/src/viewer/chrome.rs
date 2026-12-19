@@ -115,6 +115,49 @@ impl HorizontalState {
         self.desired.set(next);
         true
     }
+
+    pub(super) fn scroll_by(&self, slot: usize, delta: Pixels) -> bool {
+        let max = self.max[slot].get();
+        if max <= Pixels::ZERO {
+            return false;
+        }
+        let current = self.current(slot);
+        let next = (current + delta).clamp(Pixels::ZERO, max);
+        if next == current {
+            return false;
+        }
+        self.desired.set(next);
+        true
+    }
+}
+
+pub(super) fn wheel_handler(
+    state: Rc<HorizontalState>,
+    geometry: Geometry,
+    bounds: Entity<SplitBounds>,
+) -> impl Fn(&gpui::ScrollEvent, &mut Window, &mut App) + 'static {
+    move |event, window, cx| {
+        let delta_x = match event.delta {
+            gpui::ScrollDelta::Pixels(delta) => delta.x,
+            gpui::ScrollDelta::Lines(lines) => window.line_height() * lines.x,
+        };
+        if delta_x == Pixels::ZERO {
+            return;
+        }
+        let slot = if geometry.split {
+            let area = bounds.read(cx).area;
+            let local_x = event.position.x - area.left();
+            let divider = geometry.row_left
+                + (geometry.row_width - geometry.divider_width) * geometry.split_ratio
+                + geometry.divider_width * 0.5;
+            if local_x < divider { 1 } else { 2 }
+        } else {
+            0
+        };
+        if state.scroll_by(slot, -delta_x) {
+            cx.refresh_windows();
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -196,57 +239,47 @@ fn vertical_overlay(
     track: Pixels,
     geometry: Geometry,
 ) -> AnyElement {
-    let cell = |slot: usize| -> AnyElement {
+    let cell = |slot: usize, left: Pixels| -> AnyElement {
         let id = (
             id.clone(),
             SharedString::from(format!("diff-scrollbar-y-{slot}")),
         );
         div()
-            .relative()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(left)
             .w(track)
-            .h_full()
             .debug_selector(move || format!("diff-scrollbar-y-{slot}"))
             .child(vertical_bar(id.into(), scroll, style))
             .into_any_element()
     };
+    let overlay = div().absolute().top_0().left_0().right_0().bottom(track);
     if !geometry.split {
-        return div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .child(div().flex_1())
-            .child(cell(0))
+        return overlay
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_0()
+                    .w(track)
+                    .debug_selector(|| "diff-scrollbar-y-0".to_owned())
+                    .child(vertical_bar(
+                        (id.clone(), SharedString::from("diff-scrollbar-y-0")).into(),
+                        scroll,
+                        style,
+                    )),
+            )
             .into_any_element();
     }
-    let left = div()
-        .flex()
-        .flex_grow(geometry.split_ratio)
-        .flex_shrink_1()
-        .flex_basis(relative(0.0))
-        .min_w_0()
-        .h_full()
-        .justify_end()
-        .child(cell(1));
-    let divider = div().flex_none().w(geometry.divider_width).h_full();
-    let right = div()
-        .flex()
-        .flex_grow(1.0 - geometry.split_ratio)
-        .flex_shrink_1()
-        .flex_basis(relative(0.0))
-        .min_w_0()
-        .h_full()
-        .justify_end()
-        .child(cell(2));
-    div()
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .left(geometry.row_left)
-        .w(geometry.row_width)
-        .flex()
-        .child(left)
-        .child(divider)
-        .child(right)
+    let available = (geometry.row_width - geometry.divider_width).max(Pixels::ZERO);
+    let left_grid = available * geometry.split_ratio + geometry.divider_width * 0.5;
+    let left_x = geometry.row_left + left_grid - track;
+    let right_x = geometry.row_left + geometry.row_width - track;
+    overlay
+        .child(cell(1, left_x))
+        .child(cell(2, right_x))
         .into_any_element()
 }
 
@@ -256,6 +289,7 @@ fn bottom_row(
     style: ScrollbarStyle,
     track: Pixels,
     geometry: Geometry,
+    text_left: [Pixels; 3],
 ) -> AnyElement {
     let horizontal_cell = |slot: usize| -> AnyElement {
         let id = (
@@ -278,27 +312,31 @@ fn bottom_row(
             .flex_none()
             .h(track)
             .min_h_0()
+            .w_full()
+            .child(div().flex_none().w(text_left[0]))
             .child(horizontal_cell(0))
             .child(corner())
             .into_any_element();
     }
+    let available = (geometry.row_width - geometry.divider_width).max(Pixels::ZERO);
+    let left_total = available * geometry.split_ratio;
+    let left_grid = left_total + geometry.divider_width * 0.5;
+    let gap = geometry.divider_width * 0.5;
     let left = div()
         .flex()
-        .flex_grow(geometry.split_ratio)
-        .flex_shrink_1()
-        .flex_basis(relative(0.0))
-        .min_w_0()
+        .flex_none()
+        .w(left_grid)
         .h_full()
+        .child(div().flex_none().w(text_left[1]))
         .child(horizontal_cell(1))
         .child(corner());
-    let divider = div().flex_none().w(geometry.divider_width).h_full();
+    let divider = div().flex_none().w(gap).h_full();
     let right = div()
         .flex()
-        .flex_grow(1.0 - geometry.split_ratio)
-        .flex_shrink_1()
-        .flex_basis(relative(0.0))
+        .flex_1()
         .min_w_0()
         .h_full()
+        .child(div().flex_none().w(text_left[2]))
         .child(horizontal_cell(2))
         .child(corner());
     div()
@@ -330,11 +368,12 @@ pub(super) struct Chrome<'a> {
     pub(super) style: Option<ScrollbarStyle>,
     pub(super) track: Pixels,
     pub(super) geometry: Geometry,
+    pub(super) text_left: [Pixels; 3],
 }
 
-pub(super) fn frame(chrome: Chrome<'_>) -> AnyElement {
+pub(super) fn frame(chrome: Chrome<'_>) -> (AnyElement, Option<AnyElement>) {
     let Some(style) = chrome.style.filter(|_| chrome.track > Pixels::ZERO) else {
-        return chrome.content;
+        return (chrome.content, None);
     };
     let overlay = vertical_overlay(
         chrome.id,
@@ -349,21 +388,16 @@ pub(super) fn frame(chrome: Chrome<'_>) -> AnyElement {
         style,
         chrome.track,
         chrome.geometry,
+        chrome.text_left,
     );
-    div()
+    let body = div()
         .size_full()
         .flex()
         .flex_col()
-        .child(
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .child(chrome.content)
-                .child(overlay),
-        )
+        .child(div().relative().flex_1().min_h_0().child(chrome.content))
         .child(bottom)
-        .into_any_element()
+        .into_any_element();
+    (body, Some(overlay))
 }
 
 #[cfg(test)]
@@ -380,6 +414,7 @@ mod tests {
             &ScrollLayout {
                 max_x: [Pixels::ZERO, px(100.0), px(500.0)],
                 viewport: [Pixels::ZERO, px(200.0), px(200.0)],
+                text_left: [px(0.0), px(0.0), px(0.0)],
             },
             true,
         );
@@ -396,5 +431,9 @@ mod tests {
         assert!(state.set_ratio(2, 1.0));
         assert_eq!(state.current(1), px(100.0));
         assert_eq!(state.current(2), px(500.0));
+        assert!(!state.scroll_by(1, px(10.0)));
+        assert!(state.scroll_by(1, px(-10.0)));
+        assert_eq!(state.current(1), px(90.0));
+        assert_eq!(state.current(2), px(90.0));
     }
 }
