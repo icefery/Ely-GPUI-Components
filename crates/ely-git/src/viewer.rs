@@ -1,9 +1,11 @@
 use std::ops::Range;
 use std::rc::Rc;
 
+mod measure;
 mod options;
 
 use ely_editor::fold_marker;
+use measure::unchanged;
 use gpui::{
     AnyElement, App, DragMoveEvent, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement,
@@ -105,19 +107,7 @@ pub struct DiffViewer {
     font_size: Option<f32>,
     font_weight: Option<FontWeight>,
     line_height: Option<f32>,
-}
-
-/// A folded stretch's size, as the viewer says it.
-fn unchanged(cx: &App, count: usize) -> SharedString {
-    i18n::text(
-        cx,
-        if count == 1 {
-            "git.diff.unchanged.one"
-        } else {
-            "git.diff.unchanged.other"
-        },
-        &[("n", &count.to_string())],
-    )
+    scroll: Option<gpui::UniformListScrollHandle>,
 }
 
 impl RenderOnce for DiffViewer {
@@ -171,12 +161,15 @@ impl RenderOnce for DiffViewer {
             window,
             cx,
         );
-        let scroll = window
-            .use_keyed_state((self.id.clone(), "scroll"), cx, |_, _| {
-                gpui::UniformListScrollHandle::new()
-            })
-            .read(cx)
-            .clone();
+        let scroll = match self.scroll.clone() {
+            Some(scroll) => scroll,
+            None => window
+                .use_keyed_state((self.id.clone(), "scroll"), cx, |_, _| {
+                    gpui::UniformListScrollHandle::new()
+                })
+                .read(cx)
+                .clone(),
+        };
         selection::scroll(&left, scroll.clone(), cx);
         selection::scroll(&right, scroll.clone(), cx);
         let (left_rows, right_rows) = (left.clone(), right.clone());
@@ -197,10 +190,12 @@ impl RenderOnce for DiffViewer {
             cx,
         );
         let measure_bounds = split_bounds.clone();
-        let theme = cx.theme();
-        let divider_width = theme.icon_size(IconSize::Xs).to_pixels(window.rem_size());
-        let hairline = theme.hairline();
-        let colors = theme.colors.clone();
+        let divider_width = cx
+            .theme()
+            .icon_size(IconSize::Xs)
+            .to_pixels(window.rem_size());
+        let hairline = cx.theme().hairline();
+        let colors = cx.theme().colors.clone();
         let layout = SegmentedControl::new(
             (self.id.clone(), "layout"),
             match self.layout {
@@ -211,7 +206,7 @@ impl RenderOnce for DiffViewer {
         .size(ControlSize::Sm)
         .segment("unified", i18n::text(cx, "git.diff.unified", &[]), None)
         .segment("split", i18n::text(cx, "git.diff.split", &[]), None);
-        let layout = match self.on_layout {
+        let layout = match self.on_layout.clone() {
             Some(on_layout) => layout.on_change(move |key, window, cx| {
                 let next = if key.as_ref() == "split" {
                     DiffLayout::Split
@@ -236,8 +231,12 @@ impl RenderOnce for DiffViewer {
             .len()
             .max(2);
         let family = self.font_family.clone();
-        let family = family.unwrap_or_else(|| theme.mono_family.clone());
-        let theme_size = theme.text_size(TextSize::Xs).to_pixels(window.rem_size());
+        let family = family.unwrap_or_else(|| cx.theme().mono_family.clone());
+        let theme_size = cx
+            .theme()
+            .text_size(TextSize::Xs)
+            .to_pixels(window.rem_size());
+        let small_text_size = cx.theme().text_size(TextSize::Sm);
         let font_size = self.font_size.map(px).unwrap_or(theme_size);
         let font_weight = self.font_weight;
         let leading = self.line_height.unwrap_or(LEADING);
@@ -268,7 +267,7 @@ impl RenderOnce for DiffViewer {
         let syntax = self.syntax;
         let (button, button_height) = (
             self.hunk_action.is_some(),
-            theme.control_height(ControlSize::Sm),
+            cx.theme().control_height(ControlSize::Sm),
         );
         let button_height_px = button_height.to_pixels(window.rem_size());
         let row_height = row_height.map(|height| {
@@ -285,19 +284,45 @@ impl RenderOnce for DiffViewer {
         );
         let folded_code = Rc::new(self.folded_code.clone());
         let on_code_fold = self.on_code_fold.clone();
-        let fold_size = theme.icon_size(IconSize::Xs).to_pixels(window.rem_size());
+        let fold_size = cx
+            .theme()
+            .icon_size(IconSize::Xs)
+            .to_pixels(window.rem_size());
         let fold_width = fold_size * 4.0 / 3.0;
         let fold_label = i18n::text(cx, "git.diff.code_fold", &[]);
         let gutter_strip = self.gutter_strip;
         let split = self.layout == DiffLayout::Split;
         let split_ratio = self.split_ratio.clamp(SPLIT_MIN, SPLIT_MAX);
         let split_label = split::label(cx);
+        let viewport_width = measure::viewport_width(&split_bounds, window, cx);
+        let (extent, row_width) = measure::scroll_layout(
+            &self,
+            rows.as_ref(),
+            &colors,
+            &family,
+            measure::Metrics {
+                font_size,
+                leading,
+                weight: font_weight.unwrap_or_default(),
+                number_width,
+                fold_width,
+                divider_width,
+                split,
+                split_ratio,
+                viewport_width,
+                gap: window.rem_size() * 0.5,
+            },
+            window,
+            cx,
+        );
+        let list_scroll = scroll.clone();
         let list = uniform_list(
             (self.id.clone(), "rows"),
             rows.len(),
             move |range, _, cx| {
                 let colors = cx.theme().colors.clone();
                 let hairline = cx.theme().hairline();
+                let offset_x = list_scroll.0.borrow().base_handle.offset().x;
                 let number = |value: Option<usize>| {
                     div()
                         .flex_none()
@@ -519,19 +544,21 @@ impl RenderOnce for DiffViewer {
                                 .flex()
                                 .items_center()
                                 .gap_1()
-                                .child(div().whitespace_nowrap().child(selection::fragment(
-                                    at.to_string(),
-                                    selection.clone(),
-                                    ix,
-                                    code(
-                                        line,
-                                        &colors,
-                                        syntax,
-                                        selection::range(selection, ix, cx),
-                                        (&find, Some(pane)),
-                                        cx,
+                                .child(div().whitespace_nowrap().relative().left(offset_x).child(
+                                    selection::fragment(
+                                        at.to_string(),
+                                        selection.clone(),
+                                        ix,
+                                        code(
+                                            line,
+                                            &colors,
+                                            syntax,
+                                            selection::range(selection, ix, cx),
+                                            (&find, Some(pane)),
+                                            cx,
+                                        ),
                                     ),
-                                )))
+                                ))
                                 .children(marker)
                         }))
                         .children(noted.then(|| note(at.to_string())));
@@ -605,7 +632,7 @@ impl RenderOnce for DiffViewer {
                             .when_some(row_height, |row, height| row.h(height))
                             .when(button && row_height.is_none(), |row| row.h(button_height))
                             .when(button, |row| row.items_center());
-                        match &rows[ix] {
+                        let content = match &rows[ix] {
                             Shown::Header(stretch, header) => {
                                 let stretch = *stretch;
                                 let action = hunk_action.clone().map(|(label, run)| {
@@ -669,21 +696,25 @@ impl RenderOnce for DiffViewer {
                                             .flex()
                                             .items_center()
                                             .gap_1()
-                                            .child(div().whitespace_nowrap().child(
-                                                selection::fragment(
-                                                    (id.clone(), format!("text-{ix}")),
-                                                    left_rows.clone(),
-                                                    ix,
-                                                    code(
-                                                        line,
-                                                        &colors,
-                                                        syntax,
-                                                        selection::range(&left_rows, ix, cx),
-                                                        (&find, None),
-                                                        cx,
-                                                    ),
-                                                ),
-                                            ))
+                                            .child(
+                                                div()
+                                                    .whitespace_nowrap()
+                                                    .relative()
+                                                    .left(offset_x)
+                                                    .child(selection::fragment(
+                                                        (id.clone(), format!("text-{ix}")),
+                                                        left_rows.clone(),
+                                                        ix,
+                                                        code(
+                                                            line,
+                                                            &colors,
+                                                            syntax,
+                                                            selection::range(&left_rows, ix, cx),
+                                                            (&find, None),
+                                                            cx,
+                                                        ),
+                                                    )),
+                                            )
                                             .children(marker),
                                     )
                                     .into_any_element()
@@ -844,12 +875,14 @@ impl RenderOnce for DiffViewer {
                                     .child(format!("⋯ {said}"))
                                     .into_any_element()
                             }
-                        }
+                        };
+                        measure::offset_row(content, extent, row_width, offset_x)
                     })
                     .collect()
             },
         )
         .track_scroll(&scroll)
+        .with_horizontal_sizing_behavior(gpui::ListHorizontalSizingBehavior::Unconstrained)
         .size_full();
         let line_left = divided
             .then(|| {
@@ -898,7 +931,7 @@ impl RenderOnce for DiffViewer {
             .size_full()
             .flex()
             .flex_col()
-            .text_size(theme.text_size(TextSize::Sm))
+            .text_size(small_text_size)
             .when(!self.headless, |view| {
                 view.child(
                     div()

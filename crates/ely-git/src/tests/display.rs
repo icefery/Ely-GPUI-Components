@@ -2,7 +2,8 @@
 
 use gpui::{
     Context, Entity, IntoElement, Modifiers, MouseButton, ParentElement, Render, Styled,
-    TestAppContext, VisualTestContext, Window, div, point, prelude::FluentBuilder as _, px,
+    TestAppContext, UniformListScrollHandle, VisualTestContext, Window, div, point,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -132,6 +133,48 @@ fn project(
             headers,
         },
     )
+}
+
+struct Scrollable {
+    scroll: UniformListScrollHandle,
+    long: String,
+}
+
+impl Render for Scrollable {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w(px(300.0)).h(px(120.0)).child(
+            DiffViewer::new("scrollable", "a.txt", "", &self.long)
+                .headless()
+                .hunk_headers(false)
+                .fold_controls(false)
+                .track_scroll(&self.scroll),
+        )
+    }
+}
+
+#[gpui::test]
+fn a_long_line_extends_the_diff_scroll_handle(cx: &mut TestAppContext) {
+    cx.update(Theme::init);
+    let long = (0..80)
+        .map(|ix| {
+            if ix == 79 {
+                "x".repeat(600)
+            } else {
+                format!("line {ix}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (view, cx) = cx.add_window_view(|_, _| Scrollable {
+        scroll: UniformListScrollHandle::new(),
+        long,
+    });
+    settle(cx);
+    let max = view.read_with(cx, |scrollable, _| {
+        scrollable.scroll.0.borrow().base_handle.max_offset()
+    });
+    assert!(max.x > px(0.0));
+    assert!(max.y > px(0.0));
 }
 
 #[test]

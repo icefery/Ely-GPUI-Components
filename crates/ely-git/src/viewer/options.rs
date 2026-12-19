@@ -40,7 +40,14 @@ impl DiffViewer {
             font_size: None,
             font_weight: None,
             line_height: None,
+            scroll: None,
         }
+    }
+
+    /// Shares a host-owned scroll handle for the diff viewport.
+    pub fn track_scroll(mut self, scroll: &gpui::UniformListScrollHandle) -> Self {
+        self.scroll = Some(scroll.clone());
+        self
     }
 
     /// Stretches made elsewhere, such as from Git's own diff.
