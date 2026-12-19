@@ -77,8 +77,9 @@ fn opened(fits: bool, cx: &mut TestAppContext) -> (Rc<Owned>, &mut gpui::VisualT
 fn a_kept_scroll_sizes_its_thumb_and_takes_drags(cx: &mut TestAppContext) {
     let (owned, cx) = opened(false, cx);
     let thumb = cx.debug_bounds("scrollbar-thumb").expect("a thumb");
-    assert_eq!(thumb.size.width, px(98.5));
-    assert_eq!(thumb.origin.x, px(3.));
+    assert_eq!(thumb.size.width, px(100.));
+    assert_eq!(thumb.origin.x, px(0.));
+    assert_eq!(thumb.origin.y, px(31.));
     let grip = thumb.center();
     cx.simulate_mouse_move(grip, None, Modifiers::none());
     cx.simulate_mouse_down(grip, MouseButton::Left, Modifiers::none());
@@ -112,8 +113,9 @@ fn an_always_scrollbar_shows_a_full_thumb_while_fitting(cx: &mut TestAppContext)
     let thumb = cx
         .debug_bounds("scrollbar-thumb")
         .expect("always draws while fitting");
-    assert_eq!(thumb.size.width, px(394.));
-    assert_eq!(thumb.origin.x, px(3.));
+    assert_eq!(thumb.size.width, px(400.));
+    assert_eq!(thumb.origin.x, px(0.));
+    assert_eq!(thumb.origin.y, px(31.));
 }
 
 struct StyledBar {
@@ -217,7 +219,7 @@ fn an_always_bar_on_a_fitting_scroll_handle_shows_a_full_thumb(cx: &mut TestAppC
     let thumb = cx
         .debug_bounds("scrollbar-thumb")
         .expect("always draws while fitting");
-    assert_eq!(thumb.size.width, px(294.));
+    assert_eq!(thumb.size.width, px(300.));
 }
 
 #[gpui::test]
@@ -237,7 +239,7 @@ fn horizontal_and_vertical_visibility_are_configured_independently(cx: &mut Test
     let thumb = cx
         .debug_bounds("scrollbar-thumb")
         .expect("horizontal always draws");
-    assert_eq!(thumb.size.width, px(394.));
+    assert_eq!(thumb.size.width, px(400.));
     assert!(thumb.size.height < px(400.));
     view.update(cx, |pair, cx| {
         pair.horizontal = ScrollbarVisibility::Overflow;
@@ -248,7 +250,7 @@ fn horizontal_and_vertical_visibility_are_configured_independently(cx: &mut Test
     let thumb = cx
         .debug_bounds("scrollbar-thumb")
         .expect("vertical always draws");
-    assert_eq!(thumb.size.height, px(194.));
+    assert_eq!(thumb.size.height, px(200.));
     assert!(thumb.size.width < px(200.));
     view.update(cx, |pair, cx| {
         pair.horizontal = ScrollbarVisibility::Overflow;

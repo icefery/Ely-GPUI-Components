@@ -163,7 +163,7 @@ impl Scrollbar {
         self
     }
 
-    /// Keeps half a thumb's width of space around the thumb when true; flush when false.
+    /// Keeps half a thumb's width of space beside the thumb when true; flush when false.
     pub fn inset(mut self, inset: bool) -> Self {
         self.inset = inset;
         self
@@ -258,20 +258,14 @@ impl RenderOnce for Scrollbar {
             self.let_go(cx);
             return div().child(follows).into_any_element();
         };
-        let usable = (span - gap - gap).max(Pixels::ZERO);
-        if usable <= Pixels::ZERO {
-            self.let_go(cx);
-            return div().child(follows).into_any_element();
-        }
-        let length = (usable * shown).max(min_thumb).min(usable);
-        let travel = usable - length;
+        let length = (span * shown).max(min_thumb).min(span);
+        let travel = span - length;
         if travel <= Pixels::ZERO && visibility == ScrollbarVisibility::Overflow {
             self.let_go(cx);
             return div().child(follows).into_any_element();
         }
         let theme = cx.theme();
-        let offset = travel * passed;
-        let start = gap + offset;
+        let start = travel * passed;
         let axis = self.axis;
         let handle = self.handle.clone();
         let (idle, busy) = thumb_fills(&theme.colors, self.surface);
@@ -284,7 +278,7 @@ impl RenderOnce for Scrollbar {
             .on_drag(
                 ThumbDrag {
                     owner,
-                    start: offset,
+                    start,
                     end: self.handle.end(),
                     anchor: Rc::new(Cell::new(None)),
                 },
