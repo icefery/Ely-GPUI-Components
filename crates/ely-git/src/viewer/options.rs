@@ -41,7 +41,23 @@ impl DiffViewer {
             font_weight: None,
             line_height: None,
             scroll: None,
+            scrollbar: None,
         }
+    }
+
+    /// Shows per-pane scrollbars with the editor's shape and visibility rules.
+    pub fn scrollbar_style(
+        mut self,
+        rounded: bool,
+        inset: bool,
+        visibility: ScrollbarVisibility,
+    ) -> Self {
+        self.scrollbar = Some(super::chrome::ScrollbarStyle {
+            rounded,
+            inset,
+            visibility,
+        });
+        self
     }
 
     /// Shares a host-owned scroll handle for the diff viewport.

@@ -13,17 +13,9 @@ pub(super) fn unchanged(cx: &App, count: usize) -> SharedString {
     )
 }
 
-pub(super) fn viewport_width(
-    bounds: &gpui::Entity<SplitBounds>,
-    window: &Window,
-    cx: &App,
-) -> Pixels {
-    let width = bounds.read(cx).area.size.width;
-    if width > Pixels::ZERO {
-        width
-    } else {
-        window.viewport_size().width
-    }
+pub(super) struct ScrollLayout {
+    pub(super) max_x: [Pixels; 3],
+    pub(super) viewport: [Pixels; 3],
 }
 
 struct MeasuredDiff {
@@ -42,7 +34,6 @@ struct MeasuredDiff {
     code_folds: bool,
     folded_code: Vec<(DiffSide, usize)>,
     code: [Pixels; 3],
-    header: Pixels,
 }
 
 pub(super) struct Metrics {
@@ -55,6 +46,7 @@ pub(super) struct Metrics {
     pub split: bool,
     pub split_ratio: f32,
     pub viewport_width: Pixels,
+    pub track: Pixels,
     pub gap: Pixels,
 }
 
@@ -112,7 +104,7 @@ pub(super) fn scroll_layout(
     metrics: Metrics,
     window: &mut Window,
     cx: &mut App,
-) -> (Pixels, Pixels) {
+) -> ScrollLayout {
     let measure_state = window.use_keyed_state((viewer.id.clone(), "measure"), cx, |_, _| {
         None::<MeasuredDiff>
     });
@@ -135,7 +127,6 @@ pub(super) fn scroll_layout(
     });
     if !measured {
         let mut code_width = [Pixels::ZERO; 3];
-        let mut header_width = Pixels::ZERO;
         for row in rows.iter() {
             match row {
                 Shown::Line(_, line) => {
@@ -173,28 +164,7 @@ pub(super) fn scroll_layout(
                         ));
                     }
                 }
-                Shown::Header(_, header) => {
-                    header_width = header_width.max(text_width(
-                        header.clone(),
-                        family.clone(),
-                        metrics.font_size,
-                        metrics.weight,
-                        window,
-                        cx,
-                    ));
-                }
-                Shown::Fold(fold) => {
-                    let label = format!("⋯ {}", unchanged(cx, fold.count));
-                    header_width = header_width.max(text_width(
-                        label,
-                        family.clone(),
-                        metrics.font_size,
-                        metrics.weight,
-                        window,
-                        cx,
-                    ));
-                }
-                Shown::Note { .. } => {}
+                Shown::Header(..) | Shown::Fold(..) | Shown::Note { .. } => {}
             }
         }
         measure_state.update(cx, |state, _| {
@@ -214,16 +184,14 @@ pub(super) fn scroll_layout(
                 code_folds: viewer.code_folds,
                 folded_code: viewer.folded_code.clone(),
                 code: code_width,
-                header: header_width,
             });
         });
     }
-    let (code_width, header_width) = {
+    let code_width = {
         let state = measure_state.read(cx);
         let measured = state.as_ref().expect("the diff was measured above");
-        (measured.code, measured.header)
+        measured.code
     };
-    let header_width = header_width + metrics.gap * 2.0 + px(26.0);
     let sign_width = text_width(
         "−",
         family.clone(),
@@ -240,44 +208,24 @@ pub(super) fn scroll_layout(
     let fixed_unified =
         metrics.number_width * 2.0 + metrics.gap * 5.0 + sign_width + px(26.0) + fold_extra;
     let fixed_split_side = metrics.number_width + metrics.gap * 3.0 + px(26.0) + fold_extra;
-    let extent = if metrics.split {
+    let mut layout = ScrollLayout {
+        max_x: [Pixels::ZERO; 3],
+        viewport: [Pixels::ZERO; 3],
+    };
+    if metrics.split {
         let available = (metrics.viewport_width - metrics.divider_width).max(Pixels::ZERO);
-        let left_pane = available * metrics.split_ratio;
-        let right_pane = available * (1.0 - metrics.split_ratio);
-        let left_extent = left_pane
-            .max(fixed_split_side + code_width[1])
-            .max(header_width);
-        let right_extent = right_pane
-            .max(fixed_split_side + code_width[2])
-            .max(header_width);
-        let max_x = (left_extent - left_pane)
-            .max(right_extent - right_pane)
-            .max(Pixels::ZERO);
-        metrics.viewport_width + max_x
+        let left_total = available * metrics.split_ratio;
+        let right_total = available * (1.0 - metrics.split_ratio);
+        layout.viewport[1] = (left_total - metrics.track).max(Pixels::ZERO);
+        layout.viewport[2] = (right_total - metrics.track).max(Pixels::ZERO);
+        layout.max_x[1] =
+            (fixed_split_side + code_width[1]).max(layout.viewport[1]) - layout.viewport[1];
+        layout.max_x[2] =
+            (fixed_split_side + code_width[2]).max(layout.viewport[2]) - layout.viewport[2];
     } else {
-        metrics
-            .viewport_width
-            .max(fixed_unified + code_width[0])
-            .max(header_width)
-    };
-    let row_width = if metrics.viewport_width > Pixels::ZERO {
-        metrics.viewport_width
-    } else {
-        extent
-    };
-    (extent, row_width)
-}
-
-pub(super) fn offset_row(
-    content: AnyElement,
-    extent: Pixels,
-    row_width: Pixels,
-    offset_x: Pixels,
-) -> AnyElement {
-    div()
-        .relative()
-        .w_full()
-        .min_w(extent)
-        .child(div().relative().left(-offset_x).w(row_width).child(content))
-        .into_any_element()
+        layout.viewport[0] = (metrics.viewport_width - metrics.track).max(Pixels::ZERO);
+        layout.max_x[0] =
+            (fixed_unified + code_width[0]).max(layout.viewport[0]) - layout.viewport[0];
+    }
+    layout
 }

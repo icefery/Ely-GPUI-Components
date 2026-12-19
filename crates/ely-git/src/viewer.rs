@@ -1,16 +1,19 @@
 use std::ops::Range;
 use std::rc::Rc;
 
+mod chrome;
+mod fold;
 mod measure;
 mod options;
 
+use ely_core::layout::ScrollbarVisibility;
 use ely_editor::fold_marker;
-use measure::unchanged;
 use gpui::{
     AnyElement, App, DragMoveEvent, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement,
     Styled, Window, canvas, div, font, prelude::*, px, relative, transparent_black, uniform_list,
 };
+use measure::unchanged;
 
 use super::{
     badges::DiffStat,
@@ -108,6 +111,7 @@ pub struct DiffViewer {
     font_weight: Option<FontWeight>,
     line_height: Option<f32>,
     scroll: Option<gpui::UniformListScrollHandle>,
+    scrollbar: Option<chrome::ScrollbarStyle>,
 }
 
 impl RenderOnce for DiffViewer {
@@ -294,8 +298,17 @@ impl RenderOnce for DiffViewer {
         let split = self.layout == DiffLayout::Split;
         let split_ratio = self.split_ratio.clamp(SPLIT_MIN, SPLIT_MAX);
         let split_label = split::label(cx);
-        let viewport_width = measure::viewport_width(&split_bounds, window, cx);
-        let (extent, row_width) = measure::scroll_layout(
+        let scrollbar = self.scrollbar;
+        let track = scrollbar.map_or(Pixels::ZERO, |style| style.track(window, cx));
+        let horizontal = window
+            .use_keyed_state((self.id.clone(), "hscroll"), cx, |_, _| {
+                Rc::new(chrome::HorizontalState::default())
+            })
+            .read(cx)
+            .clone();
+        let geometry =
+            chrome::geometry(&split_bounds, split, divider_width, split_ratio, window, cx);
+        let scroll_layout = measure::scroll_layout(
             &self,
             rows.as_ref(),
             &colors,
@@ -309,20 +322,36 @@ impl RenderOnce for DiffViewer {
                 divider_width,
                 split,
                 split_ratio,
-                viewport_width,
+                viewport_width: geometry.row_width,
+                track,
                 gap: window.rem_size() * 0.5,
             },
             window,
             cx,
         );
-        let list_scroll = scroll.clone();
+        if scrollbar.is_some() {
+            horizontal.configure(&scroll_layout, split);
+        }
+        let horizontal_rows = horizontal.clone();
         let list = uniform_list(
             (self.id.clone(), "rows"),
             rows.len(),
             move |range, _, cx| {
                 let colors = cx.theme().colors.clone();
                 let hairline = cx.theme().hairline();
-                let offset_x = list_scroll.0.borrow().base_handle.offset().x;
+                let offsets = [
+                    horizontal_rows.offset_x(0),
+                    horizontal_rows.offset_x(1),
+                    horizontal_rows.offset_x(2),
+                ];
+                let fold_view = fold::FoldControls {
+                    id: &id,
+                    handler: on_code_fold.clone(),
+                    label: &fold_label,
+                    width: fold_width,
+                    colors: &colors,
+                    leading,
+                };
                 let number = |value: Option<usize>| {
                     div()
                         .flex_none()
@@ -399,89 +428,6 @@ impl RenderOnce for DiffViewer {
                         let target = chosen.or(new).or(old)?;
                         Some((target.0, target.1, folded_code.contains(&target)))
                     };
-                let fold_control =
-                    |side: DiffSide, line: usize, folded: bool, cx: &App| -> AnyElement {
-                        let label = match side {
-                            DiffSide::Old => "old",
-                            DiffSide::New => "new",
-                        };
-                        let disclosure = Disclosure::new(
-                            (id.clone(), format!("code-fold-{label}-{line}")),
-                            !folded,
-                        )
-                        .size(IconSize::Xs)
-                        .color(colors.fg_subtle);
-                        let slot = div()
-                            .id((id.clone(), format!("code-fold-slot-{label}-{line}")))
-                            .debug_selector(move || format!("diff-code-fold-{label}-{line}"))
-                            .flex_none()
-                            .w(fold_width)
-                            .h_full()
-                            .flex()
-                            .justify_center()
-                            .items_center()
-                            .child(disclosure);
-                        match on_code_fold.clone() {
-                            Some(handler) => slot
-                                .role(Role::Button)
-                                .aria_label(fold_label.clone())
-                                .aria_expanded(!folded)
-                                .tab_index(0)
-                                .border_1()
-                                .border_color(transparent_black())
-                                .focus_ring(cx)
-                                .cursor_pointer()
-                                .hover(|slot| slot.bg(colors.hover))
-                                .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                                    window.prevent_default();
-                                    cx.stop_propagation();
-                                })
-                                .on_click(move |_, window, cx| {
-                                    cx.stop_propagation();
-                                    handler(side, line, window, cx);
-                                })
-                                .into_any_element(),
-                            None => slot
-                                .role(Role::Label)
-                                .aria_label(fold_label.clone())
-                                .into_any_element(),
-                        }
-                    };
-                let folded_marker = |side: DiffSide, line: usize, cx: &App| -> AnyElement {
-                    let label = match side {
-                        DiffSide::Old => "old",
-                        DiffSide::New => "new",
-                    };
-                    let marker = fold_marker(cx.theme())
-                        .line_height(relative(leading * 0.8))
-                        .id((id.clone(), format!("code-fold-marker-{label}-{line}")))
-                        .debug_selector(move || format!("diff-code-fold-marker-{label}-{line}"))
-                        .flex_none();
-                    match on_code_fold.clone() {
-                        Some(handler) => marker
-                            .role(Role::Button)
-                            .aria_label(fold_label.clone())
-                            .aria_expanded(false)
-                            .tab_index(0)
-                            .border_1()
-                            .border_color(transparent_black())
-                            .focus_ring(cx)
-                            .cursor_pointer()
-                            .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                                window.prevent_default();
-                                cx.stop_propagation();
-                            })
-                            .on_click(move |_, window, cx| {
-                                cx.stop_propagation();
-                                handler(side, line, window, cx);
-                            })
-                            .into_any_element(),
-                        None => marker
-                            .role(Role::Label)
-                            .aria_label(fold_label.clone())
-                            .into_any_element(),
-                    }
-                };
                 // A line that ended without a line end, said after it.
                 let note = |at: String| {
                     let said = i18n::text(cx, "git.diff.no_newline", &[]);
@@ -511,7 +457,12 @@ impl RenderOnce for DiffViewer {
                         && line.is_some_and(|(_, line)| line.kind != LineKind::Same);
                     let marker = fold
                         .filter(|(_, _, folded)| *folded)
-                        .map(|(side, line, _)| folded_marker(side, line, cx));
+                        .map(|(side, line, _)| fold_view.marker(side, line, cx));
+                    let offset_x = offsets[match pane {
+                        DiffSide::Old => 1,
+                        DiffSide::New => 2,
+                    }];
+                    let code_at = at.to_string();
                     let element = div()
                         .flex_grow(grow)
                         .flex_shrink_1()
@@ -521,12 +472,13 @@ impl RenderOnce for DiffViewer {
                         .flex()
                         .items_center()
                         .gap_2()
+                        .when(track > Pixels::ZERO, |side| side.pr(track))
                         .when(!gutter_strip, |side| side.overflow_hidden())
                         .child(
                             gutter(at.to_string(), nested)
                                 .child(number(shown))
                                 .when_some(fold, |gutter, (fold_side, line, folded)| {
-                                    gutter.child(fold_control(fold_side, line, folded, cx))
+                                    gutter.child(fold_view.control(fold_side, line, folded, cx))
                                 })
                                 .when(folds.is_some() && fold.is_none(), |gutter| {
                                     gutter.child(div().flex_none().w(fold_width))
@@ -544,21 +496,26 @@ impl RenderOnce for DiffViewer {
                                 .flex()
                                 .items_center()
                                 .gap_1()
-                                .child(div().whitespace_nowrap().relative().left(offset_x).child(
-                                    selection::fragment(
-                                        at.to_string(),
-                                        selection.clone(),
-                                        ix,
-                                        code(
-                                            line,
-                                            &colors,
-                                            syntax,
-                                            selection::range(selection, ix, cx),
-                                            (&find, Some(pane)),
-                                            cx,
-                                        ),
-                                    ),
-                                ))
+                                .child(
+                                    div()
+                                        .debug_selector(move || format!("diff-code-{code_at}"))
+                                        .whitespace_nowrap()
+                                        .relative()
+                                        .left(offset_x)
+                                        .child(selection::fragment(
+                                            at.to_string(),
+                                            selection.clone(),
+                                            ix,
+                                            code(
+                                                line,
+                                                &colors,
+                                                syntax,
+                                                selection::range(selection, ix, cx),
+                                                (&find, Some(pane)),
+                                                cx,
+                                            ),
+                                        )),
+                                )
                                 .children(marker)
                         }))
                         .children(noted.then(|| note(at.to_string())));
@@ -628,11 +585,16 @@ impl RenderOnce for DiffViewer {
                             .border_color(transparent_black())
                             .whitespace_nowrap()
                             .line_height(relative(leading))
+                            .when(track > Pixels::ZERO, |row| row.px_0())
+                            .when(track > Pixels::ZERO && !split, |row| row.pr(track))
+                            .when(track > Pixels::ZERO && !split && !gutter_strip, |row| {
+                                row.pl_2()
+                            })
                             // Rows share one height; the hunk button sets it.
                             .when_some(row_height, |row, height| row.h(height))
                             .when(button && row_height.is_none(), |row| row.h(button_height))
                             .when(button, |row| row.items_center());
-                        let content = match &rows[ix] {
+                        match &rows[ix] {
                             Shown::Header(stretch, header) => {
                                 let stretch = *stretch;
                                 let action = hunk_action.clone().map(|(label, run)| {
@@ -662,7 +624,7 @@ impl RenderOnce for DiffViewer {
                                 let fold = fold_target(line.old, line.new);
                                 let marker = fold
                                     .filter(|(_, _, folded)| *folded)
-                                    .map(|(side, line, _)| folded_marker(side, line, cx));
+                                    .map(|(side, line, _)| fold_view.marker(side, line, cx));
                                 let row = row
                                     .when(gutter_strip, |row| row.pl_0())
                                     .gap_2()
@@ -675,7 +637,7 @@ impl RenderOnce for DiffViewer {
                                             .when(folds.is_some(), |gutter| {
                                                 gutter.child(match fold {
                                                     Some((side, line, folded)) => {
-                                                        fold_control(side, line, folded, cx)
+                                                        fold_view.control(side, line, folded, cx)
                                                     }
                                                     None => div()
                                                         .flex_none()
@@ -698,9 +660,12 @@ impl RenderOnce for DiffViewer {
                                             .gap_1()
                                             .child(
                                                 div()
+                                                    .debug_selector(move || {
+                                                        format!("diff-code-{ix}")
+                                                    })
                                                     .whitespace_nowrap()
                                                     .relative()
-                                                    .left(offset_x)
+                                                    .left(offsets[0])
                                                     .child(selection::fragment(
                                                         (id.clone(), format!("text-{ix}")),
                                                         left_rows.clone(),
@@ -875,14 +840,12 @@ impl RenderOnce for DiffViewer {
                                     .child(format!("⋯ {said}"))
                                     .into_any_element()
                             }
-                        };
-                        measure::offset_row(content, extent, row_width, offset_x)
+                        }
                     })
                     .collect()
             },
         )
         .track_scroll(&scroll)
-        .with_horizontal_sizing_behavior(gpui::ListHorizontalSizingBehavior::Unconstrained)
         .size_full();
         let line_left = divided
             .then(|| {
@@ -963,16 +926,23 @@ impl RenderOnce for DiffViewer {
                     .font_family(family)
                     .text_size(font_size)
                     .when_some(font_weight, |view, weight| view.font_weight(weight))
-                    .child(
-                        selection::surface(
+                    .child(chrome::frame(chrome::Chrome {
+                        id: &self.id,
+                        content: selection::surface(
                             (self.id.clone(), "select-left"),
                             left,
                             selection::surface((self.id.clone(), "select-right"), right, list, cx)
                                 .size_full(),
                             cx,
                         )
-                        .size_full(),
-                    )
+                        .size_full()
+                        .into_any_element(),
+                        scroll: &scroll,
+                        state: horizontal,
+                        style: scrollbar,
+                        track,
+                        geometry,
+                    }))
                     .child(area_canvas)
                     .when_some(line_left, |view, left| {
                         view.child(split::splitter(split::Splitter {

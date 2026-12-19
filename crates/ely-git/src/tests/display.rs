@@ -11,6 +11,7 @@ use crate::{
     rows::{Shown, ShownOptions, shown},
     theme::{ActiveTheme as _, Theme},
 };
+use ely_core::layout::ScrollbarVisibility;
 
 const ENDED: &str = "fn main() {\n    greet();\n}\n";
 const UNENDED: &str = "fn main() {\n    greet();\n}";
@@ -137,23 +138,114 @@ fn project(
 
 struct Scrollable {
     scroll: UniformListScrollHandle,
-    long: String,
+    old: String,
+    new: String,
+    layout: DiffLayout,
 }
 
 impl Render for Scrollable {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().w(px(300.0)).h(px(120.0)).child(
-            DiffViewer::new("scrollable", "a.txt", "", &self.long)
+        div().w(px(600.0)).h(px(160.0)).child(
+            DiffViewer::new("scrollable", "a.txt", &self.old, &self.new)
                 .headless()
+                .layout(self.layout)
                 .hunk_headers(false)
                 .fold_controls(false)
-                .track_scroll(&self.scroll),
+                .track_scroll(&self.scroll)
+                .scrollbar_style(false, false, ScrollbarVisibility::Always),
         )
     }
 }
 
 #[gpui::test]
-fn a_long_line_extends_the_diff_scroll_handle(cx: &mut TestAppContext) {
+fn dragging_a_pane_horizontal_scrollbar_moves_its_code(cx: &mut TestAppContext) {
+    cx.update(Theme::init);
+    let long = (0..40)
+        .map(|ix| {
+            if ix == 0 {
+                "x".repeat(600)
+            } else {
+                format!("line {ix}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (_, cx) = cx.add_window_view(|_, _| Scrollable {
+        scroll: UniformListScrollHandle::new(),
+        old: String::new(),
+        new: long,
+        layout: DiffLayout::Unified,
+    });
+    settle(cx);
+    let before = cx.debug_bounds("diff-code-0").expect("the first code line");
+    let track = cx
+        .debug_bounds("diff-scrollbar-x-0")
+        .expect("a horizontal track");
+    let grip = point(track.left() + px(8.0), track.bottom() - px(3.0));
+    cx.simulate_mouse_move(grip, None, Modifiers::none());
+    cx.simulate_mouse_down(grip, MouseButton::Left, Modifiers::none());
+    for step in [10.0, 20.0, 60.0] {
+        cx.simulate_mouse_move(
+            grip + point(px(step), px(0.0)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+    }
+    cx.simulate_mouse_up(
+        grip + point(px(60.0), px(0.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    settle(cx);
+    let after = cx
+        .debug_bounds("diff-code-0")
+        .expect("the first code line after scrolling");
+    assert!(after.left() < before.left());
+}
+
+#[gpui::test]
+fn split_panes_clamp_shared_horizontal_offsets(cx: &mut TestAppContext) {
+    cx.update(Theme::init);
+    let (_, cx) = cx.add_window_view(|_, _| Scrollable {
+        scroll: UniformListScrollHandle::new(),
+        old: "x".repeat(600),
+        new: "y".to_string(),
+        layout: DiffLayout::Split,
+    });
+    settle(cx);
+    let left_before = cx.debug_bounds("diff-code-left-0").expect("left code");
+    let right_before = cx.debug_bounds("diff-code-right-0").expect("right code");
+    let track = cx
+        .debug_bounds("diff-scrollbar-x-1")
+        .expect("left horizontal track");
+    let grip = point(track.left() + px(8.0), track.bottom() - px(3.0));
+    cx.simulate_mouse_move(grip, None, Modifiers::none());
+    cx.simulate_mouse_down(grip, MouseButton::Left, Modifiers::none());
+    for step in [10.0, 20.0, 60.0] {
+        cx.simulate_mouse_move(
+            grip + point(px(step), px(0.0)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+    }
+    cx.simulate_mouse_up(
+        grip + point(px(60.0), px(0.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    settle(cx);
+    let left_after = cx
+        .debug_bounds("diff-code-left-0")
+        .expect("left code after scrolling");
+    let right_after = cx
+        .debug_bounds("diff-code-right-0")
+        .expect("right code after scrolling");
+    assert!(left_after.left() < left_before.left());
+    assert_eq!(right_after.left(), right_before.left());
+}
+
+#[gpui::test]
+fn per_pane_scrollbars_render_and_vertical_range_scrolls(cx: &mut TestAppContext) {
     cx.update(Theme::init);
     let long = (0..80)
         .map(|ix| {
@@ -167,14 +259,20 @@ fn a_long_line_extends_the_diff_scroll_handle(cx: &mut TestAppContext) {
         .join("\n");
     let (view, cx) = cx.add_window_view(|_, _| Scrollable {
         scroll: UniformListScrollHandle::new(),
-        long,
+        old: long.clone(),
+        new: long,
+        layout: DiffLayout::Split,
     });
     settle(cx);
     let max = view.read_with(cx, |scrollable, _| {
         scrollable.scroll.0.borrow().base_handle.max_offset()
     });
-    assert!(max.x > px(0.0));
     assert!(max.y > px(0.0));
+    assert!(cx.debug_bounds("diff-scrollbar-y-1").is_some());
+    assert!(cx.debug_bounds("diff-scrollbar-y-2").is_some());
+    assert!(cx.debug_bounds("diff-scrollbar-x-1").is_some());
+    assert!(cx.debug_bounds("diff-scrollbar-x-2").is_some());
+    assert!(cx.debug_bounds("scrollbar-thumb").is_some());
 }
 
 #[test]
