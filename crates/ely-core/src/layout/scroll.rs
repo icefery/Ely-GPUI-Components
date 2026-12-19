@@ -248,7 +248,6 @@ impl RenderOnce for Scrollbar {
             .id("thumb")
             .debug_selector(|| "scrollbar-thumb".into())
             .absolute()
-            .rounded_full()
             .bg(if held { busy } else { idle })
             .hover(|style| style.bg(busy))
             .on_drag(
@@ -264,8 +263,8 @@ impl RenderOnce for Scrollbar {
                 },
             )
             .map(|thumb| match axis {
-                Axis::Vertical => thumb.top(start).left_0().w(thickness).h(length),
-                Axis::Horizontal => thumb.left(start).top_0().h(thickness).w(length),
+                Axis::Vertical => thumb.top(start).right_0().w(thickness).h(length),
+                Axis::Horizontal => thumb.left(start).bottom_0().h(thickness).w(length),
             });
         let track = div()
             .id(self.id)
@@ -315,18 +314,8 @@ impl RenderOnce for Scrollbar {
                 })
             });
         match axis {
-            Axis::Vertical => track
-                .top_0()
-                .bottom_0()
-                .right_0()
-                .w(track_width)
-                .pl((track_width - thickness) * 0.5),
-            Axis::Horizontal => track
-                .left_0()
-                .right_0()
-                .bottom_0()
-                .h(track_width)
-                .pt((track_width - thickness) * 0.5),
+            Axis::Vertical => track.top_0().bottom_0().right_0().w(track_width),
+            Axis::Horizontal => track.left_0().right_0().bottom_0().h(track_width),
         }
         .child(thumb)
         .child(follows)
