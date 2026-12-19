@@ -149,7 +149,7 @@ impl Render for Scrollable {
             DiffViewer::new("scrollable", "a.txt", &self.old, &self.new)
                 .headless()
                 .layout(self.layout)
-                .gutter_strip(self.layout == DiffLayout::Split)
+                .gutter_strip(true)
                 .hunk_headers(false)
                 .fold_controls(false)
                 .track_scroll(&self.scroll)
@@ -301,8 +301,12 @@ fn per_pane_scrollbars_render_and_vertical_range_scrolls(cx: &mut TestAppContext
     let text = cx
         .debug_bounds("diff-text-left-0")
         .expect("left code column");
+    let gutter = cx
+        .debug_bounds("diff-gutter-left-0")
+        .expect("left gutter strip");
     assert_eq!(x1.origin.x, text.origin.x);
     assert_eq!(x1.size.width, text.size.width);
+    assert_eq!(gutter.right(), x1.origin.x);
 }
 
 #[gpui::test]

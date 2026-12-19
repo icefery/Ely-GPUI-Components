@@ -489,7 +489,7 @@ impl RenderOnce for DiffViewer {
                         .self_stretch()
                         .flex()
                         .items_center()
-                        .gap_2()
+                        .when(!gutter_strip, |side| side.gap_2())
                         .when(!gutter_strip, |side| side.overflow_hidden())
                         .child(
                             gutter(at.to_string(), nested)
@@ -645,7 +645,7 @@ impl RenderOnce for DiffViewer {
                                     .map(|(side, line, _)| fold_view.marker(side, line, cx));
                                 let row = row
                                     .when(gutter_strip, |row| row.pl_0())
-                                    .gap_2()
+                                    .when(!gutter_strip, |row| row.gap_2())
                                     .when_some(wash, |row, wash| row.bg(wash));
                                 pick(row, ElementId::from(ix), *place, line, true, cx)
                                     .child(
@@ -665,7 +665,11 @@ impl RenderOnce for DiffViewer {
                                             }),
                                     )
                                     .child(
-                                        div().flex_none().text_color(colors.fg_subtle).child(sign),
+                                        div()
+                                            .flex_none()
+                                            .text_color(colors.fg_subtle)
+                                            .when(gutter_strip, |sign| sign.pr_2())
+                                            .child(sign),
                                     )
                                     .child(
                                         div()
@@ -809,7 +813,7 @@ impl RenderOnce for DiffViewer {
                             Shown::Note { .. } => row
                                 .id(ix)
                                 .when(gutter_strip, |row| row.pl_0())
-                                .gap_2()
+                                .when(!gutter_strip, |row| row.gap_2())
                                 .child(
                                     gutter(ix.to_string(), false)
                                         .child(number(None))
@@ -818,7 +822,13 @@ impl RenderOnce for DiffViewer {
                                             gutter.child(div().flex_none().w(fold_width))
                                         }),
                                 )
-                                .child(div().flex_none().text_color(colors.fg_subtle).child(" "))
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_color(colors.fg_subtle)
+                                        .when(gutter_strip, |sign| sign.pr_2())
+                                        .child(" "),
+                                )
                                 .child(note(ix.to_string()))
                                 .into_any_element(),
                             Shown::Fold(fold) => {

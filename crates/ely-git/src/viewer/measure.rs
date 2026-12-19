@@ -215,13 +215,25 @@ pub(super) fn scroll_layout(
     } else {
         metrics.number_width
     };
-    let unified_left = border + metrics.gap * 3.0 + unified_gutter + sign_width;
-    let split_left = if metrics.gutter_strip {
+    let unified_left = border
+        + metrics.gap
+        + unified_gutter
+        + sign_width
+        + if metrics.gutter_strip {
+            metrics.gap
+        } else {
+            metrics.gap * 2.0
+        };
+    let split_left = (if metrics.gutter_strip {
         metrics.gap
     } else {
         Pixels::ZERO
-    } + split_gutter
-        + metrics.gap;
+    }) + split_gutter
+        + if metrics.gutter_strip {
+            Pixels::ZERO
+        } else {
+            metrics.gap
+        };
     let mut layout = ScrollLayout {
         max_x: [Pixels::ZERO; 3],
         viewport: [Pixels::ZERO; 3],
