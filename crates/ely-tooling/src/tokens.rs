@@ -222,6 +222,7 @@ impl RenderOnce for DesignTokenViewer {
             measure(format!("ControlSize::{name}"), at(height), sample, cx)
         });
         let avatars = [
+            (AvatarSize::Xxs, "Xxs"),
             (AvatarSize::Xs, "Xs"),
             (AvatarSize::Sm, "Sm"),
             (AvatarSize::Md, "Md"),

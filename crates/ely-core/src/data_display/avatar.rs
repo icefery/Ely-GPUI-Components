@@ -164,7 +164,7 @@ impl RenderOnce for Avatar {
         };
         let tone = tint(&self.name, colors);
         let text = match self.size {
-            AvatarSize::Xs | AvatarSize::Sm => TextSize::Xs,
+            AvatarSize::Xxs | AvatarSize::Xs | AvatarSize::Sm => TextSize::Xs,
             AvatarSize::Md => TextSize::Sm,
             AvatarSize::Lg => TextSize::Md,
             AvatarSize::Xl => TextSize::Lg,
@@ -227,7 +227,7 @@ impl RenderOnce for Avatar {
 pub fn tucked(first: bool, size: AvatarSize) -> Div {
     match (first, size) {
         (true, _) => div(),
-        (false, AvatarSize::Xs | AvatarSize::Sm) => div().ml_neg_1(),
+        (false, AvatarSize::Xxs | AvatarSize::Xs | AvatarSize::Sm) => div().ml_neg_1(),
         (false, AvatarSize::Md) => div().ml_neg_2(),
         (false, AvatarSize::Lg | AvatarSize::Xl) => div().ml_neg_3(),
     }

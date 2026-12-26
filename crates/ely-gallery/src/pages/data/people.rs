@@ -103,6 +103,7 @@ pub fn avatars(window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
     let picked = keep("avatar-picked", || None::<PathBuf>, window, cx);
     let (chosen, take) = (picked.read(cx).clone(), picked.clone());
     let sizes = [
+        (AvatarSize::Xxs, "xxs"),
         (AvatarSize::Xs, "xs"),
         (AvatarSize::Sm, "sm"),
         (AvatarSize::Md, "md"),
