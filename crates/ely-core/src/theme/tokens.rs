@@ -29,6 +29,8 @@ pub enum ControlSize {
 /// How large an avatar is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AvatarSize {
+    /// 16 px.
+    Xxs,
     /// 20 px.
     Xs,
     /// 24 px.
@@ -155,6 +157,7 @@ impl Theme {
     /// An avatar's side at `size`.
     pub fn avatar_size(&self, size: AvatarSize) -> Rems {
         px_to_rems(match size {
+            AvatarSize::Xxs => 16.0,
             AvatarSize::Xs => 20.0,
             AvatarSize::Sm => 24.0,
             AvatarSize::Md => 32.0,
