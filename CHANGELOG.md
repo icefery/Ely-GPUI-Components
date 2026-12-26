@@ -4,6 +4,7 @@ What changes for an app built on Ely, newest first. An entry names the crates it
 
 ## Unreleased
 
+- `ely-git`: `CommitGraph` paints one commit row's graph lanes with `new(row, span)` and optional `width` and `height`; `CommitList` draws its rows through it.
 - `ely-core`: a floating client-drawn window (`shell::ResizeBorder`) draws `Theme::window_shadow(rem)`, one centred layer whose blur ends within the 10 px client inset, in place of `Elevation::Modal`, whose reach of up to 164 px the window's edge cut into a hard band (GNOME Wayland); it also tells the platform its corner radius while floating and zero when tiled or glass, through `set_client_corner_radii` (issue #74).
 - `ely-core`: `shell::open_hosted` takes the window's rem, sets it before the first frame and scales the window's size by `rem / base_rem`, held to the display; a rem that is not a positive size logs an error and the base rem stays. `AboutDialog::open`, `UpdateDialog::open`, `CrashReporter::open` and `SplashScreen::open` take it too, so an app that follows the system text scale opens them at that scale (issue #75). Breaking: `open_hosted(title, size, rem, content, cx)` and `open(rem, cx)` on the four.
 - `ely-git`: `BlameView::font_family` chooses the blame columns' font without changing the theme; unset keeps `theme.font_family`, and changing the family measures the column again.
