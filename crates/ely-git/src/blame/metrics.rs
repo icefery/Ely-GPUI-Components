@@ -318,7 +318,7 @@ impl<'a> BlameCells<'a> {
                 BlameAuthor::Name => cell
                     .whitespace_nowrap()
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors.fg)
+                    .text_color(colors.fg_muted)
                     .child(Ellipsis::new(one_line(&blame.author)))
                     .into_any_element(),
                 BlameAuthor::Avatar => cell.child(self.avatar(blame)).into_any_element(),
@@ -331,7 +331,7 @@ impl<'a> BlameCells<'a> {
                             .min_w_0()
                             .whitespace_nowrap()
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(colors.fg)
+                            .text_color(colors.fg_muted)
                             .child(Ellipsis::new(one_line(&blame.author))),
                     )
                     .into_any_element(),
