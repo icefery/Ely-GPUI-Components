@@ -314,28 +314,28 @@ impl<'a> BlameCells<'a> {
             BlameColumn::Date => cell,
         };
         match column {
-            BlameColumn::Author => match self.layout.author {
-                BlameAuthor::Name => cell
-                    .whitespace_nowrap()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors.fg)
-                    .child(Ellipsis::new(one_line(&blame.author)))
-                    .into_any_element(),
-                BlameAuthor::Avatar => cell.child(self.avatar(blame)).into_any_element(),
-                BlameAuthor::AvatarAndName => cell
-                    .child(self.avatar(blame))
-                    .child(div().flex_none().w(self.cell.advance))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .whitespace_nowrap()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(colors.fg)
-                            .child(Ellipsis::new(one_line(&blame.author))),
-                    )
-                    .into_any_element(),
-            },
+                BlameColumn::Author => match self.layout.author {
+                    BlameAuthor::Name => cell
+                        .whitespace_nowrap()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(colors.fg_muted)
+                        .child(Ellipsis::new(one_line(&blame.author)))
+                        .into_any_element(),
+                    BlameAuthor::Avatar => cell.child(self.avatar(blame)).into_any_element(),
+                    BlameAuthor::AvatarAndName => cell
+                        .child(self.avatar(blame))
+                        .child(div().flex_none().w(self.cell.advance))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .whitespace_nowrap()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(colors.fg_muted)
+                                .child(Ellipsis::new(one_line(&blame.author))),
+                        )
+                        .into_any_element(),
+                },
             BlameColumn::Date => cell
                 .whitespace_nowrap()
                 .text_color(colors.fg_subtle)
